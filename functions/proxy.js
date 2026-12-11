@@ -6,6 +6,9 @@
  */
 export async function onRequest(context) {
     const { request } = context;
+    const requestId = crypto.randomUUID();
+    const startedAt = Date.now();
+    let destination = '';
 
     if (request.method === 'OPTIONS') {
         return new Response(null, {
@@ -36,6 +39,9 @@ export async function onRequest(context) {
         if (!['http:', 'https:'].includes(targetUrl.protocol)) {
             return new Response("Only http and https protocols are supported.", { status: 400 });
         }
+
+        destination = targetUrl.origin + targetUrl.pathname;
+        console.log(JSON.stringify({ event: 'proxy_start', requestId, method: request.method, destination }));
 
         // Let the runtime set the upstream host. Ask it for an uncompressed body
         // because EdgeOne fetch can decode the body while keeping Content-Encoding.
@@ -87,6 +93,12 @@ export async function onRequest(context) {
         finalHeaders.set('Access-Control-Allow-Origin', '*');
         finalHeaders.set('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
         finalHeaders.set('Access-Control-Allow-Headers', '*');
+        finalHeaders.set('X-Proxy-Request-Id', requestId);
+
+        console.log(JSON.stringify({
+            event: 'proxy_end', requestId, destination,
+            status: response.status, durationMs: Date.now() - startedAt,
+        }));
 
         return new Response(response.body, {
             status: response.status,
@@ -95,10 +107,18 @@ export async function onRequest(context) {
         });
 
     } catch (error) {
+        console.error(JSON.stringify({
+            event: 'proxy_error', requestId, destination,
+            error: error instanceof Error ? error.name : 'UnknownError',
+            durationMs: Date.now() - startedAt,
+        }));
         const details = error && typeof error === 'object'
             ? `${error.name || 'Error'}: ${error.message || 'Unknown error'}`
             : String(error);
 
-        return new Response(`Proxy Error: ${details}`, { status: 500 });
+        return new Response(`Proxy Error: ${details}`, {
+            status: 500,
+            headers: { 'X-Proxy-Request-Id': requestId },
+        });
     }
 }
