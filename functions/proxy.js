@@ -37,10 +37,11 @@ export async function onRequest(context) {
             return new Response("Only http and https protocols are supported.", { status: 400 });
         }
 
-        // Keep original request as-is as much as possible.
-        // Only `host` must be removed so runtime can set the correct upstream host.
+        // Let the runtime set the upstream host. Ask it for an uncompressed body
+        // because EdgeOne fetch can decode the body while keeping Content-Encoding.
         const outgoingHeaders = new Headers(request.headers);
         outgoingHeaders.delete('host');
+        outgoingHeaders.set('accept-encoding', 'identity');
 
         const modifiedRequest = new Request(targetUrl.href, {
             headers: outgoingHeaders,
